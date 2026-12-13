@@ -605,7 +605,7 @@ function enemyShoot(e, aimed) {
   const cnt = e.lv >= 5 && s >= 12 ? 5 : e.lv >= 4 || (e.lv >= 3 && s >= 8) ? 3 : 1, spread = 0.2;
   for (let i = 0; i < cnt; i++) {
     const aa = (aimed || e.lv >= 3 ? a : Math.PI / 2) + (i - (cnt - 1) / 2) * spread;
-    G.eb.push({ x: e.x, y: e.y + e.r * 0.5, vx: Math.cos(aa) * sp, vy: Math.sin(aa) * sp, r: 9, col: '#ff2a4a', dmg: 12 + s * 0.8 });
+    G.eb.push({ x: e.x, y: e.y + e.r * 0.5, vx: Math.cos(aa) * sp, vy: Math.sin(aa) * sp, r: 9, col: '#ff2a4a', dmg: 15 + s });
   }
 }
 function updateEnemies(dt) {
@@ -643,7 +643,7 @@ function updateEnemies(dt) {
     }
     // 몸통 충돌
     const ex = e.x + e.ox, ey = e.y + e.oy;
-    if (P.inv <= 0 && dist2(ex, ey, P.x, P.y) < (e.r * 0.75 + 14) ** 2) { hurtPlayer(20 + G.stage); hitEnemy(e, 30, true); }
+    if (P.inv <= 0 && hitsPlayer(ex, ey, e.r * 0.7)) { hurtPlayer(20 + G.stage); hitEnemy(e, 30, true); }
   }
   // 급강하 공격
   if (G.phase === 'wave' || G.phase === 'boss') {
@@ -692,7 +692,7 @@ function updateBoss(dt) {
   }
   if (B.laser) {
     const L = B.laser; L.t += dt;
-    if (L.t > L.warn && L.t < L.warn + L.fire) { if (!L.snd) { AU.play('laser'); L.snd = 1; G.shake = Math.max(G.shake, 6); } if (G.p.inv <= 0 && Math.abs(G.p.x - L.x) < L.w / 2 + 6 && G.p.y > B.y) hurtPlayer(26 + B.b * 6); }
+    if (L.t > L.warn && L.t < L.warn + L.fire) { if (!L.snd) { AU.play('laser'); L.snd = 1; G.shake = Math.max(G.shake, 6); } if (G.p.inv <= 0 && Math.abs(G.p.x - L.x) < L.w / 2 + 26 && G.p.y > B.y) hurtPlayer(26 + B.b * 6); }
     if (L.t > L.warn + L.fire) B.laser = null;
   }
   if (B.pat) {
@@ -713,14 +713,14 @@ function updateBoss(dt) {
       B.pat = { type, t: 0, cd: 0, n: 0, dur: { ring: 1.8, fan: 2.0, spiral: 2.6, laser: 1.9, summon: 1.2, rain: 2.6 }[type] };
     }
   }
-  const P = G.p; if (P.inv <= 0 && dist2(B.x, B.y, P.x, P.y) < (B.r + 12) ** 2) hurtPlayer(30 + B.b * 5);
+  const P = G.p; if (P.inv <= 0 && hitsPlayer(B.x, B.y, B.r * 0.9)) hurtPlayer(30 + B.b * 5);
 }
 function clearBonus(limit) {
   const s = G.stage, tb = Math.max(0, Math.round(limit - G.stageT)) * 10 * s, nb = G.stageHit ? 0 : 300 * s;
   G.score += tb + nb;
   return `보너스 +${(tb + nb).toLocaleString()}` + (nb ? ' (무피격!)' : '');
 }
-function ebPush(x, y, a, sp, col, r) { G.eb.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r, col, dmg: 12 + G.stage * 0.8 }); }
+function ebPush(x, y, a, sp, col, r) { G.eb.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r, col, dmg: 15 + G.stage }); }
 
 /* ---------------- 플레이어 · 무기 ---------------- */
 function updatePlayer(dt) {
@@ -889,12 +889,14 @@ function updateEBullets(dt) {
   for (const b of G.eb) {
     if (b.dead) continue; b.x += b.vx * dt; b.y += b.vy * dt;
     if (b.y < -40 || b.y > H + 40 || b.x < -40 || b.x > W + 40) { b.dead = true; continue; }
-    if (P.inv <= 0 && dist2(b.x, b.y, P.x, P.y) < (b.r + 11) ** 2) { b.dead = true; hurtPlayer(b.dmg); }
+    if (hitsPlayer(b.x, b.y, b.r)) { b.dead = true; if (P.inv <= 0) hurtPlayer(b.dmg); else spark(b.x, b.y, '#ffd0d0'); }
   }
 }
+// 플레이어가 맞는 범위: 비행기 몸통 크기의 타원 (가로 반지름 30px, 세로 반지름 38px)
+function hitsPlayer(x, y, r) { const P = G.p, dx = (x - P.x) / (30 + r), dy = (y - P.y - 2) / (38 + r); return dx * dx + dy * dy < 1; }
 function hurtPlayer(d) {
   const P = G.p; if (P.inv > 0 || G.phase === 'dead') return;
-  P.hp -= Math.round(d); P.inv = 1.0; G.stageHit = true; G.shake = 14; AU.play('hurt'); boom(P.x, P.y, 0.6, ['#fff', '#ff3d5a']);
+  P.hp -= Math.round(d); P.inv = 1.0; G.stageHit = true; G.shake = 14; G.hurtFlash = 0.4; AU.play('hurt'); boom(P.x, P.y, 0.6, ['#fff', '#ff3d5a']);
   addText(P.x, P.y - 60, '-' + Math.round(d), '#ff4060', 34);
   if (P.hp <= 0) {
     P.hp = 0; G.phase = 'dead'; G.phaseT = 2.2; boom(P.x, P.y, 3, ['#fff', '#ffe066', '#ff7b00']); AU.play('bigboom'); G.shake = 30; AU.setBgm(null);
@@ -1087,7 +1089,7 @@ function update(dt) {
   G.t += dt; if (G.phase === 'wave' || G.phase === 'boss' || G.phase === 'warn' || G.phase === 'between') G.stageT += dt; G.scroll += dt * 42; G.bgFade = Math.max(0, G.bgFade - dt * 0.8);
   for (const s of G.stars) { s.y += s.v * dt; if (s.y > H) { s.y = -10; s.x = rnd(0, W); } }
   if (G.banner) { G.banner.t += dt; if (G.banner.t > G.banner.dur) G.banner = null; }
-  G.shake = Math.max(0, G.shake - dt * 40);
+  G.shake = Math.max(0, G.shake - dt * 40); G.hurtFlash = Math.max(0, (G.hurtFlash || 0) - dt);
   // 단계 진행
   if (G.phase === 'intro' || G.phase === 'between') { G.phaseT -= dt; if (G.phaseT <= 0) { spawnWave(); G.phase = 'wave'; } }
   else if (G.phase === 'wave') {
@@ -1220,6 +1222,7 @@ function drawBH(f) {
 }
 function drawHUD() {
   const P = G.p;
+  if (G.hurtFlash > 0) { const a = G.hurtFlash / 0.4, g2 = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.75); g2.addColorStop(0, 'rgba(255,0,40,0)'); g2.addColorStop(1, `rgba(255,0,40,${0.55 * a})`); ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H); }
   const g = ctx.createLinearGradient(0, 0, 0, 130); g.addColorStop(0, 'rgba(10,5,35,.85)'); g.addColorStop(1, 'rgba(10,5,35,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, 130);
   // 경험치 바
   const bx = 96, bw = 470, by = 16;
