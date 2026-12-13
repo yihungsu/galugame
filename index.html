@@ -919,8 +919,10 @@ function updateEBullets(dt) {
     if (hitsPlayer(b.x, b.y, b.r)) { b.dead = true; if (P.inv <= 0) hurtPlayer(b.dmg); else spark(b.x, b.y, '#ffd0d0'); }
   }
 }
-// 플레이어가 맞는 범위: 비행기 몸통 크기의 타원 (가로 반지름 30px, 세로 반지름 38px)
-function hitsPlayer(x, y, r) { const P = G.p, dx = (x - P.x) / (30 + r), dy = (y - P.y - 2) / (38 + r); return dx * dx + dy * dy < 1; }
+// 플레이어가 맞는 범위: 비행기 가운데 몸통 부분 타원 (가로 반지름 17px, 세로 반지름 23px)
+// 탄은 빛 번짐을 빼고 가운데 60%만 닿는 것으로 계산
+const HIT_W = 17, HIT_H = 23;
+function hitsPlayer(x, y, r) { const P = G.p, dx = (x - P.x) / (HIT_W + r * 0.6), dy = (y - P.y - 2) / (HIT_H + r * 0.6); return dx * dx + dy * dy < 1; }
 function hurtPlayer(d) {
   const P = G.p; if (P.inv > 0 || G.phase === 'dead') return;
   P.hp -= Math.round(d); P.inv = 1.0; G.stageHit = true; G.shake = 14; G.hurtFlash = 0.4; AU.play('hurt'); boom(P.x, P.y, 0.6, ['#fff', '#ff3d5a']);
@@ -1223,6 +1225,8 @@ function drawFrame() {
   if (G.phase !== 'dead' && !(P.inv > 0 && Math.floor(P.inv * 14) % 2 === 0)) {
     ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(glow('#ff9a1f', 14), P.x - 28, P.y + 18, 56, 70); ctx.globalCompositeOperation = 'source-over';
     spr(ctx, 'players', P.plane, P.x, P.y, 104, P.bank);
+    ctx.save(); ctx.globalAlpha = 0.7; ctx.beginPath(); ctx.ellipse(P.x, P.y + 2, HIT_W, HIT_H, 0, 0, TAU); ctx.strokeStyle = '#140b33'; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = '#ff6bd0'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(glow('#ff4fa0', 6), P.x - 12, P.y - 10, 24, 24); ctx.restore();
   }
   if (G.phase !== 'dead') { const w = 74; ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.fillRect(P.x - w / 2, P.y + 58, w, 9); ctx.fillStyle = P.hp / P.max > 0.35 ? '#3cff8c' : '#ff3d5a'; ctx.fillRect(P.x - w / 2 + 1, P.y + 59, (w - 2) * P.hp / P.max, 7); }
   // 효과
