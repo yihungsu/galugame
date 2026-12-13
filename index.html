@@ -90,6 +90,26 @@ body.ingame .muteBtn{display:none}
 .rhl::after{content:"나!";position:absolute;right:-1.2cqh;top:-1.6cqh;background:#ff2d6f;color:#fff;font-size:1.5cqh;padding:.2cqh .9cqh;border-radius:99px;border:.25cqh solid #fff}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.45}}
 #rkMain{left:4.6%;top:92.2%;width:20.4%;height:5.2%}
+#rkAllBtn{left:38.6%;top:91.2%;width:24.6%;height:7%;border-radius:50%}
+#rkAllBtn::after{content:"";position:absolute;inset:4%;border-radius:50%;border:.45cqh solid rgba(255,255,255,.95);animation:ring 1.4s ease-out infinite;pointer-events:none}
+#rkHint{position:absolute;left:50%;top:89.35%;transform:translateX(-50%);background:#1c1340;color:#fff200;font-size:1.2cqh;padding:.25cqh 1.2cqh;border-radius:99px;white-space:nowrap;pointer-events:none}
+#rankAll{position:absolute;inset:0;background:rgba(8,4,30,.6);display:none;z-index:8}
+#rankAll.on{display:block}
+.raBox{position:absolute;left:4%;right:4%;top:20.5%;bottom:9.5%;background:#fffbe6;border:.5cqh solid #1c1340;border-radius:1.8cqh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 .8cqh 0 #1c1340}
+.raHead{display:flex;align-items:center;justify-content:space-between;background:#fff200;border-bottom:.35cqh solid #1c1340;padding:1cqh 1.6cqh;font-family:"Black Han Sans","Jua",sans-serif;font-size:2.4cqh;color:#1c1340}
+.raHead small{font-family:"Jua",sans-serif;font-size:1.5cqh}
+#raClose{border:.3cqh solid #1c1340;background:#fff;color:#1c1340;border-radius:99px;font-size:1.6cqh;padding:.4cqh 1.4cqh}
+.raCols,.raRow{display:grid;grid-template-columns:16% 40% 18% 26%;align-items:center;text-align:center}
+.raCols{background:#1c1340;color:#fff;font-size:1.4cqh;padding:.6cqh 0}
+#raList{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain}
+.raRow{font-size:1.85cqh;color:#1c1340;padding:.9cqh 0;border-bottom:.15cqh dashed rgba(28,19,64,.25)}
+.raRow:nth-child(odd){background:rgba(28,19,64,.04)}
+.raRow .n{font-family:"Black Han Sans","Jua",sans-serif}
+.raRow .nm{text-align:left;padding-left:1cqh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.raRow .sc{font-family:"Black Han Sans","Jua",sans-serif}
+.raRow.g1{background:#ffe98a}.raRow.g2{background:#e4e8f0}.raRow.g3{background:#f6cfae}
+.raRow.me{background:#ff2d6f !important;color:#fff}
+.raEmpty{padding:4cqh 2cqh;text-align:center;color:rgba(28,19,64,.6);font-size:1.8cqh}
 #rkRetry{left:69.9%;top:92.2%;width:26.8%;height:5.2%}
 #rkMain:hover,#rkRetry:hover{background:rgba(255,255,255,.18);border-radius:1cqh}
 </style>
@@ -127,6 +147,13 @@ body.ingame .muteBtn{display:none}
     <img class="bgimg" src="assets/rank.jpg" alt="">
     <div id="myRec"><span id="myTag"></span><span id="myTxt"></span></div>
     <div id="rankRows"></div>
+    <div id="rkHint">▼ RANKING을 누르면 100위까지 보여요</div>
+    <button class="hot" id="rkAllBtn" aria-label="100위까지 전체 순위 보기"></button>
+    <div id="rankAll"><div class="raBox">
+      <div class="raHead"><span>전체 순위 <small>(최대 100위)</small></span><button id="raClose">닫기 ✕</button></div>
+      <div class="raCols"><span>순위</span><span>이름</span><span>스테이지</span><span>점수</span></div>
+      <div id="raList"></div>
+    </div></div>
     <button class="hot" id="rkMain" aria-label="메인 화면"></button>
     <button class="hot" id="rkRetry" aria-label="다시 도전"></button>
   </section>
@@ -1053,10 +1080,29 @@ async function showResult(win) {
     const pend = lsGet(PEND_KEY); pend.push(rec); lsSet(PEND_KEY, pend.slice(-50));
     const loc = lsGet(LOCAL_KEY); loc.push(rec); loc.sort(rankSort); lsSet(LOCAL_KEY, loc.slice(0, 200));
     const k = loc.findIndex(r => r.time === rec.time && r.score === rec.score);
-    renderRank(loc, loc[k], k + 1, head, '연결 실패: 이 기기 기록만 표시 (다음에 자동 저장)');
+    renderRank(loc.slice(0, 100), loc[k], k + 1, head, '연결 실패: 이 기기 기록만 표시 (다음에 자동 저장)');
   }
 }
+let rankFull = { list: [], rec: null, rank: 0 };
+function renderAll() {
+  const box = $('#raList'), { list, rec, rank } = rankFull; box.innerHTML = '';
+  if (!list.length) { box.innerHTML = '<div class="raEmpty">아직 기록이 없어요</div>'; return; }
+  let meEl = null;
+  list.slice(0, 100).forEach((r, i) => {
+    const d = document.createElement('div');
+    const mine = rec && (rec.id != null ? r.id === rec.id : r === rec);
+    d.className = 'raRow' + (i < 3 ? ' g' + (i + 1) : '') + (mine ? ' me' : '');
+    d.innerHTML = `<span class="n">${i + 1}위</span><span class="nm">${esc(r.name)}</span><span>${r.stage === 21 ? 'FINAL' : r.stage}</span><span class="sc">${Number(r.score).toLocaleString()}</span>`;
+    box.appendChild(d); if (mine) meEl = d;
+  });
+  if (!meEl && rec && rank > 100) { const d = document.createElement('div'); d.className = 'raRow me'; d.innerHTML = `<span class="n">${rank}위</span><span class="nm">${esc(rec.name)}</span><span>${rec.stage === 21 ? 'FINAL' : rec.stage}</span><span class="sc">${rec.score.toLocaleString()}</span>`; box.appendChild(d); meEl = d; }
+  if (meEl) setTimeout(() => meEl.scrollIntoView({ block: 'center' }), 30);
+}
+$('#rkAllBtn').onclick = () => { AU.play('click'); renderAll(); $('#rankAll').classList.add('on'); };
+$('#raClose').onclick = () => { AU.play('click'); $('#rankAll').classList.remove('on'); };
+$('#rankAll').addEventListener('click', e => { if (e.target.id === 'rankAll') $('#rankAll').classList.remove('on'); });
 function renderRank(list, rec, rank, head, note) {
+  rankFull = { list, rec, rank }; $('#rankAll').classList.remove('on');
   const tag = $('#myTag'), txt = $('#myTxt');
   tag.className = head.win ? 'win' : 'lose'; tag.textContent = head.win ? '미션 성공' : '미션 실패';
   const r0 = head.rec;
