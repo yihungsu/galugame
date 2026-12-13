@@ -77,7 +77,7 @@ button{font-family:inherit;cursor:pointer}
 #toast{position:absolute;left:50%;top:13%;transform:translateX(-50%);background:rgba(28,19,64,.92);color:#fff;border:.3cqh solid #fff200;border-radius:99px;padding:.9cqh 2.4cqh;font-size:1.7cqh;z-index:25;white-space:nowrap;display:none}
 body.ingame .muteBtn{display:none}
 /* ---------- rank ---------- */
-#myRec{position:absolute;left:4.5%;top:15.4%;width:77%;height:4.4%;background:#1c1340;border:.3cqh solid #fff;border-radius:99px;display:flex;align-items:center;gap:1.2cqh;padding:0 1.2cqh;color:#fff;font-size:1.45cqh;line-height:1.3;overflow:hidden;box-shadow:0 .5cqh 0 rgba(0,0,0,.35)}
+#myRec{position:absolute;left:4.5%;top:15.2%;width:77%;height:4.8%;background:#1c1340;border:.3cqh solid #fff;border-radius:99px;display:flex;align-items:center;gap:1.2cqh;padding:0 1.2cqh;color:#fff;font-size:1.45cqh;line-height:1.3;overflow:hidden;box-shadow:0 .5cqh 0 rgba(0,0,0,.35)}
 #myTag{flex:none;padding:.35cqh 1.2cqh;border-radius:99px;font-family:"Black Han Sans","Jua",sans-serif;font-size:1.7cqh}
 #myTag.win{background:#3cff8c;color:#1c1340}#myTag.lose{background:#ff2d6f;color:#fff}#myTag.view{background:#fff200;color:#1c1340}
 #myTxt b{color:#fff200;font-weight:normal}
@@ -1010,37 +1010,63 @@ $('#bSound').onclick = () => { AU.init(); AU.toggle(); $('#bSound').textContent 
 $('#bRecal').onclick = () => { if (Cam.seen) { Cam.base = { x: Cam.cx, y: Cam.cy }; toast('지금 위치를 기준으로 다시 잡았어요'); } else toast('몸이 보이지 않아요. 카메라 앞에 서 주세요'); };
 $('#bQuit').onclick = () => { G.running = false; G.paused = false; $('#mPause').classList.remove('on'); Cam.stop(); AU.setBgm(null); show('start'); };
 document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'game' && G.running && !G.paused && !G.modal) togglePause(); });
-/* ---------------- 순위 (이 컴퓨터 브라우저에만 저장) ---------------- */
-const RANK_KEY = 'galaga_ace_rank_v1';
-let rankMem = [];
-function loadRank() { try { const v = JSON.parse(localStorage.getItem(RANK_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return rankMem; } }
-function saveRank(list) { rankMem = list; try { localStorage.setItem(RANK_KEY, JSON.stringify(list)); } catch (e) { } }
+/* ---------------- 순위: 온라인 한곳(Supabase)에서 관리 ----------------
+   인터넷이 안 되면 이 기기에 잠시 보관했다가 다음 연결 때 다시 보냄          */
+const SB_URL = 'https://rymybhqnhhfgvnvugesb.supabase.co';
+const SB_KEY = 'sb_publishable_a2jTQb9bhQI3G4CQs-B6KA_xz92IYsJ';
+const PEND_KEY = 'galaga_ace_pending_v1', LOCAL_KEY = 'galaga_ace_rank_v1';
+function lsGet(k) { try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+async function sb(path, body) {
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(SB_URL + path, { method: body ? 'POST' : 'GET', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: ctl.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(to); }
+}
+const submitRec = rec => sb('/rest/v1/rpc/galaga_submit', { p_name: rec.name, p_stage: rec.stage, p_score: rec.score, p_kills: rec.kills, p_win: rec.win });
+async function flushPending() {
+  let pend = lsGet(PEND_KEY); if (!pend.length) return;
+  const left = [];
+  for (const r of pend) { try { await submitRec(r); } catch (e) { left.push(r); } }
+  lsSet(PEND_KEY, left);
+}
 const rankSort = (a, b) => b.score - a.score || b.stage - a.stage || a.time - b.time;
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 const ROW_Y = [814, 1026, 1236, 1420, 1576, 1732, 1888, 2044, 2200, 2360];
-function showResult(win) {
-  G.running = false; AU.setBgm(null);
-  const rec = { name: SEL.name, stage: G.stage, score: Math.round(G.score), kills: G.kills, time: Date.now(), win: !!win };
-  let list = loadRank(), rank = 0;
-  if (!G.test) { list.push(rec); list.sort(rankSort); rank = list.indexOf(rec) + 1; list = list.slice(0, 200); saveRank(list); }
-  else { list = list.concat([rec]).sort(rankSort); rank = list.indexOf(rec) + 1; }
-  renderRank(list, rec, rank, win);
-  AU.play(win ? 'level' : 'click');
-  show('rank');
+async function showResult(win) {
+  G.running = false; AU.setBgm(null); AU.play(win ? 'level' : 'click');
+  const rec = { name: (SEL.name || '에이스').slice(0, 12), stage: G.stage, score: Math.round(G.score), kills: G.kills, time: Date.now(), win: !!win };
+  const head = { win, rec };
+  if (G.test) { renderRank([rec], rec, 1, head, '테스트 기록은 순위에 저장하지 않아요'); show('rank'); return; }
+  renderRank([], rec, 0, head, '순위표를 불러오는 중…'); show('rank');
+  try {
+    await flushPending();
+    const res = await submitRec(rec);
+    rec.id = res.id;
+    renderRank(res.top || [], rec, res.rank, head, `전체 ${res.total}개 기록 중`);
+  } catch (e) {
+    console.warn('온라인 순위 저장 실패', e);
+    const pend = lsGet(PEND_KEY); pend.push(rec); lsSet(PEND_KEY, pend.slice(-50));
+    const loc = lsGet(LOCAL_KEY); loc.push(rec); loc.sort(rankSort); lsSet(LOCAL_KEY, loc.slice(0, 200));
+    const k = loc.findIndex(r => r.time === rec.time && r.score === rec.score);
+    renderRank(loc, loc[k], k + 1, head, '연결 실패: 이 기기 기록만 표시 (다음에 자동 저장)');
+  }
 }
-function renderRank(list, rec, rank, win) {
+function renderRank(list, rec, rank, head, note) {
   const tag = $('#myTag'), txt = $('#myTxt');
-  if (rec) {
-    tag.className = win ? 'win' : 'lose'; tag.textContent = win ? '미션 성공' : '미션 실패';
-    txt.innerHTML = `${esc(rec.name)} · 나의 순위 <b>${rank}위</b> · <b>${rec.score.toLocaleString()}</b>점 · ${rec.stage === 21 ? 'FINAL' : 'STAGE ' + rec.stage}${G.test ? ' (테스트 기록은 저장 안 함)' : ''}`;
-  } else { tag.className = 'view'; tag.textContent = '명예의 전당'; txt.innerHTML = `지금까지 <b>${list.length}</b>개의 기록`; }
+  tag.className = head.win ? 'win' : 'lose'; tag.textContent = head.win ? '미션 성공' : '미션 실패';
+  const r0 = head.rec;
+  txt.innerHTML = `${esc(r0.name)} · 나의 순위 <b>${rank ? rank + '위' : '…'}</b> · <b>${r0.score.toLocaleString()}</b>점 · ${r0.stage === 21 ? 'FINAL' : 'STAGE ' + r0.stage}<br><span style="opacity:.8">${esc(note || '')}</span>`;
   const box = $('#rankRows'); box.innerHTML = '';
   for (let i = 0; i < 10; i++) {
     const r = list[i], d = document.createElement('div'); d.className = 'rrow' + (r ? '' : ' empty');
     d.style.top = (ROW_Y[i] / 2720 * 100 - 1.6) + '%'; d.style.height = '3.2%';
-    d.innerHTML = r ? `<span class="nm">${esc(r.name)}</span><span class="st">${r.stage === 21 ? 'FINAL' : r.stage}</span><span class="sc">${r.score.toLocaleString()}</span>` : `<span class="nm">-</span><span class="st">-</span><span class="sc">-</span>`;
+    d.innerHTML = r ? `<span class="nm">${esc(r.name)}</span><span class="st">${r.stage === 21 ? 'FINAL' : r.stage}</span><span class="sc">${Number(r.score).toLocaleString()}</span>` : `<span class="nm">-</span><span class="st">-</span><span class="sc">-</span>`;
     box.appendChild(d);
-    if (r && r === rec) { const h = document.createElement('div'); h.className = 'rhl'; const big = i < 3; h.style.top = ((ROW_Y[i] - (big ? 90 : 64)) / 2720 * 100) + '%'; h.style.height = ((big ? 180 : 128) / 2720 * 100) + '%'; box.appendChild(h); }
+    const mine = r && rec && (rec.id != null ? r.id === rec.id : r === rec);
+    if (mine) { const h = document.createElement('div'); h.className = 'rhl'; const big = i < 3; h.style.top = ((ROW_Y[i] - (big ? 90 : 64)) / 2720 * 100) + '%'; h.style.height = ((big ? 180 : 128) / 2720 * 100) + '%'; box.appendChild(h); }
   }
 }
 $('#rkMain').onclick = () => { AU.play('click'); Cam.stop(); show('start'); };
@@ -1267,6 +1293,7 @@ function frame(now) {
   assetsReady = true; $('#loadMsg').textContent = '';
   for (let s = 2; s <= 21; s++) loadImg('bg' + s, `assets/bg/stage${String(s).padStart(2, '0')}.jpg`);
   updateSelect(); show('start');
+  flushPending().catch(() => {});
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => {});
   requestAnimationFrame(frame);
 })();
